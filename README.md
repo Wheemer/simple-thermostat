@@ -4,7 +4,7 @@
 
 **Your climate controls, in less dashboard space.**
 
-[![HACS Default](https://img.shields.io/badge/HACS-DEFAULT-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white&labelColor=555555)](https://github.com/hacs/integration)
+[![Marketplace Catalog](https://img.shields.io/badge/MARKETPLACE-CATALOG-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white&labelColor=555555)](https://github.com/hacs/default/blob/master/plugin)
 [![Home Assistant 2024.8+](https://img.shields.io/badge/HOME%20ASSISTANT-2024.8%2B-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white&labelColor=555555)](https://www.home-assistant.io/)
 [![Latest release](https://img.shields.io/github/v/release/Wheemer/simple-thermostat?style=for-the-badge&logo=github&logoColor=white&label=RELEASE&labelColor=555555&color=22C55E)](https://github.com/Wheemer/simple-thermostat/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Wheemer/simple-thermostat/total?style=for-the-badge&logo=github&logoColor=white&label=DOWNLOADS&labelColor=555555&color=8A2BE2)](https://github.com/Wheemer/simple-thermostat/releases)
@@ -22,15 +22,17 @@ A compact dashboard card for controlling existing climate, fan, humidifier, and 
 
 **Requires Home Assistant 2024.8 or newer.**
 
-### HACS (recommended)
+### Home Assistant Marketplace (recommended)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Wheemer&repository=simple-thermostat&category=plugin)
+[![Open Marketplace repository](https://my.home-assistant.io/badges/hacs_repository.svg "Open Marketplace repository")](https://my.home-assistant.io/redirect/hacs_repository/?owner=Wheemer&repository=simple-thermostat&category=plugin)
 
-1. Open **HACS** in Home Assistant.
+1. On Home Assistant **2026.11 or newer**, open **Settings > Marketplace**, or use the button above.
 2. Search for **Simple Thermostat** and choose **Download**.
 3. Refresh the dashboard, then [add the card](#add-a-card).
 
-Testing a fix? [Trying prereleases with HACS](PRERELEASES.md) is optional.
+On older Home Assistant versions with **HACS** installed, open HACS and search for **Simple Thermostat** there instead.
+
+Testing a fix? [Trying prereleases](PRERELEASES.md) is optional.
 
 ### Manual install
 
@@ -174,7 +176,7 @@ Refresh the dashboard. If the browser still loads an old copy, clear its cache f
 
 ### Switching from another Simple Thermostat card
 
-If you installed this card from a different repository, remove that HACS entry before installing this one. Older card YAML keys such as `current_temperature_entity`, `sensors`, and `layout.sensors` are imported into the current configuration format. See the [YAML reference](YAML_REFERENCE.md) for current options.
+If you installed this card from a different repository, remove the older entry through Marketplace (or HACS on older Home Assistant versions) before installing this one. Older card YAML keys such as `current_temperature_entity`, `sensors`, and `layout.sensors` are imported into the current configuration format. See the [YAML reference](YAML_REFERENCE.md) for current options.
 
 ### Marketplace says the directory belongs to another repository
 

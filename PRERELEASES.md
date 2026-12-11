@@ -1,10 +1,14 @@
-# Trying prereleases with HACS
+# Trying prereleases
 
 Prereleases are test builds for users who want to help verify fixes before they are promoted to the normal release channel.
 
 If you only want the regular stable version, you do not need to do anything here.
 
-## Enable Prerelease Updates
+## Marketplace (Home Assistant 2026.11 or newer)
+
+In **Settings > Devices & services > Entities**, search for **Simple Thermostat** and find its Marketplace **Pre-release** switch. Enable the entity if it is disabled, then turn it on. Open Simple Thermostat in **Settings > Marketplace** to check for an update. Turn the switch off when you want to return to stable updates.
+
+## HACS (older Home Assistant versions)
 
 HACS creates a disabled switch entity for each tracked repository. That switch controls whether Home Assistant should include prereleases when checking for updates. This is the standard HACS prerelease mechanism described in the [HACS switch entity documentation](https://www.hacs.xyz/docs/use/entities/switch/).
 
