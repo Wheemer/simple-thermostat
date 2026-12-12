@@ -4,7 +4,7 @@ import { property, state } from 'lit/decorators.js'
 import { name as CARD_NAME } from '../package.json'
 import { CardConfig } from './config/card'
 import parseHeader from './config/header'
-import { getEntityAction } from './entityAction'
+import { getEntityAction, performEntityAction } from './entityAction'
 import fireEvent from './fireEvent'
 import { HASS, LooseObject } from './types'
 
@@ -172,7 +172,7 @@ export default class SimpleThermostatGroup extends LitElement {
   private embeddedCard?: LovelaceCardElement
   private embeddedCardEntity = ''
   private embeddedCardConfigSignature = ''
-  private embeddedCardPendingSignature = ''
+  private pendingEmbeddedCard?: { signature: string }
   private cardHelpersPromise?: Promise<LovelaceCardHelpers>
   private removeOutsideClickListener?: () => void
   private fadeInAfterSync = false
@@ -592,6 +592,7 @@ export default class SimpleThermostatGroup extends LitElement {
       }
 
       .group-picker button:hover,
+      .group-picker button:focus-visible,
       .group-picker button.selected {
         background: var(--secondary-background-color);
       }
@@ -633,6 +634,10 @@ export default class SimpleThermostatGroup extends LitElement {
 
       .embedded-card-host.fading {
         opacity: 0;
+      }
+
+      .embedded-card-host.fading,
+      .embedded-card-host[inert] {
         pointer-events: none;
       }
 
@@ -1684,9 +1689,11 @@ export default class SimpleThermostatGroup extends LitElement {
     embeddedConfig: LooseObject,
     configSignature: string
   ) {
-    if (!this.config || !this.hass) return
-    if (!embedded || typeof embedded.setConfig !== 'function') {
-      this.embeddedCardPendingSignature = ''
+    if (
+      !this.config ||
+      !this.hass ||
+      host !== this.renderRoot.querySelector('.embedded-card-host')
+    ) {
       return
     }
     const currentConfig = this.getEmbeddedConfig()
@@ -1696,17 +1703,15 @@ export default class SimpleThermostatGroup extends LitElement {
     ) {
       return
     }
+    if (!embedded || typeof embedded.setConfig !== 'function') return
 
+    host.replaceChildren(embedded)
+    embedded.setConfig(embeddedConfig)
+    embedded.hass = this.hass
     this.embeddedCard = embedded
     this.embeddedCardEntity = String(embeddedConfig.entity ?? '')
     this.embeddedCardConfigSignature = configSignature
-    this.embeddedCardPendingSignature = ''
-    host.replaceChildren(embedded)
-
-    if (typeof embedded.setConfig === 'function') {
-      embedded.setConfig(embeddedConfig)
-    }
-    embedded.hass = this.hass
+    host.removeAttribute('inert')
     this.syncEmbeddedPresentation()
   }
 
@@ -1716,10 +1721,11 @@ export default class SimpleThermostatGroup extends LitElement {
     const host = this.renderRoot.querySelector('.embedded-card-host')
     const embeddedConfig = this.getEmbeddedConfig()
     if (!host || !embeddedConfig) {
+      host?.setAttribute('inert', '')
       this.embeddedCard = undefined
       this.embeddedCardEntity = ''
       this.embeddedCardConfigSignature = ''
-      this.embeddedCardPendingSignature = ''
+      this.pendingEmbeddedCard = undefined
       return
     }
 
@@ -1730,15 +1736,16 @@ export default class SimpleThermostatGroup extends LitElement {
       this.embeddedCardEntity !== embeddedConfig.entity ||
       this.embeddedCardConfigSignature !== configSignature
     ) {
+      // Keep the outgoing card's space, but block pointer and keyboard input
+      // while the card for the selected target is being created.
+      host.setAttribute('inert', '')
       if (typeof window.loadCardHelpers !== 'function') {
+        this.pendingEmbeddedCard = undefined
         const fallback = window.customElements.get(CARD_NAME)
           ? this.createFallbackEmbeddedCardElement(embeddedConfig)
           : undefined
 
-        if (!fallback) {
-          this.embeddedCardPendingSignature = ''
-          return
-        }
+        if (!fallback) return
 
         this.installEmbeddedCard(
           host,
@@ -1749,8 +1756,9 @@ export default class SimpleThermostatGroup extends LitElement {
         return
       }
 
-      if (this.embeddedCardPendingSignature === configSignature) return
-      this.embeddedCardPendingSignature = configSignature
+      if (this.pendingEmbeddedCard?.signature === configSignature) return
+      const request = { signature: configSignature }
+      this.pendingEmbeddedCard = request
 
       this.getCardHelpers()
         .then((helpers) => helpers.createCardElement(embeddedConfig))
@@ -1760,18 +1768,23 @@ export default class SimpleThermostatGroup extends LitElement {
             : undefined
           return fallback
         })
-        .then((embedded) =>
+        .then((embedded) => {
+          // An older request for this same target may finish after a retry.
+          if (this.pendingEmbeddedCard !== request) return
+          this.pendingEmbeddedCard = undefined
           this.installEmbeddedCard(
             host,
             embedded,
             embeddedConfig,
             configSignature
           )
-        )
+        })
       return
     }
 
+    this.pendingEmbeddedCard = undefined
     this.embeddedCard.hass = this.hass
+    host.removeAttribute('inert')
     this.syncEmbeddedPresentation()
   }
 
@@ -1914,15 +1927,12 @@ export default class SimpleThermostatGroup extends LitElement {
 
   private toggleHeaderEntity(ev: Event, entityId: string) {
     ev.stopPropagation()
-    if (!isEntityAvailable(this.hass?.states?.[entityId])) return
+    const hass = this.hass
+    if (!hass || !isEntityAvailable(hass.states?.[entityId])) return
     const checked = Boolean((ev.target as HTMLInputElement).checked)
-    this.hass?.callService?.(
-      'homeassistant',
-      `turn_${checked ? 'on' : 'off'}`,
-      {
-        entity_id: entityId,
-      }
-    )
+    performEntityAction(hass, `homeassistant.turn_${checked ? 'on' : 'off'}`, {
+      entity_id: entityId,
+    })
   }
 
   private renderHeaderToggles(target: GroupTarget) {
@@ -1975,7 +1985,71 @@ export default class SimpleThermostatGroup extends LitElement {
 
   private toggleMenu() {
     if (this.getAvailableTargets().length < 2) return
-    this.menuOpen = !this.menuOpen
+    if (this.menuOpen) {
+      this.closePicker(true)
+    } else {
+      this.openPicker()
+    }
+  }
+
+  private openPicker(edge?: 'first' | 'last') {
+    if (this.getAvailableTargets().length < 2) return
+    this.menuOpen = true
+    void this.updateComplete.then(() => {
+      if (!this.menuOpen) return
+      const items = this.getPickerItems()
+      const selected = items.find(
+        (button) => button.getAttribute('aria-checked') === 'true'
+      )
+      const item =
+        edge === 'last' ? items.at(-1)
+          : edge === 'first' ? items[0]
+          : selected ?? items[0]
+      item?.focus()
+    })
+  }
+
+  private closePicker(restoreFocus: boolean) {
+    this.menuOpen = false
+    if (restoreFocus) {
+      this.renderRoot.querySelector<HTMLButtonElement>('.group-menu')?.focus()
+    }
+  }
+
+  private getPickerItems() {
+    return Array.from(
+      this.renderRoot.querySelectorAll<HTMLButtonElement>(
+        '.group-picker [role="menuitemradio"]'
+      )
+    )
+  }
+
+  private onPickerKeyDown(ev: KeyboardEvent) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      this.closePicker(true)
+      return
+    }
+    const items = this.getPickerItems()
+    const index = items.indexOf(ev.target as HTMLButtonElement)
+    if (index < 0) return
+    const next = ev.key === 'Home' ? 0
+      : ev.key === 'End' ? items.length - 1
+      : ev.key === 'ArrowDown' ? (index + 1) % items.length
+      : ev.key === 'ArrowUp' ? (index + items.length - 1) % items.length
+      : null
+    if (next === null) return
+    ev.preventDefault()
+    items[next]?.focus()
+  }
+
+  private onPickerFocusOut(ev: FocusEvent) {
+    const menu = ev.currentTarget as HTMLElement
+    const next = ev.relatedTarget as Node | null
+    const trigger = this.renderRoot.querySelector('.group-menu')
+    if (next !== trigger && !menu.contains(next)) this.closePicker(false)
   }
 
   private clearOutsideClickListener() {
@@ -2042,7 +2116,14 @@ export default class SimpleThermostatGroup extends LitElement {
     const targets = this.getAvailableTargets()
 
     return html`
-      <div class="group-picker" role="menu">
+      <div
+        class="group-picker"
+        id="group-picker"
+        role="menu"
+        aria-labelledby="group-menu-button"
+        @keydown=${this.onPickerKeyDown}
+        @focusout=${this.onPickerFocusOut}
+      >
         ${targets.map((target) => {
           const label = this.getTargetLabel(target)
           const icon = this.getTargetIcon(target)
@@ -2052,9 +2133,13 @@ export default class SimpleThermostatGroup extends LitElement {
             <button
               type="button"
               role="menuitemradio"
+              tabindex="-1"
               aria-checked=${selected ? 'true' : 'false'}
               class=${selected ? 'selected' : ''}
-              @click=${() => this.selectEntity(target.entity)}
+              @click=${() => {
+                this.selectEntity(target.entity)
+                this.closePicker(true)
+              }}
             >
               ${
                 icon
@@ -2116,8 +2201,8 @@ export default class SimpleThermostatGroup extends LitElement {
 
     return html`
       <div class="group-selector tabs">
-        <div class="group-tabs" role="tablist">
-          ${targets.map((target) => {
+        <div class="group-tabs" role="tablist" @keydown=${this.onTabKeyDown}>
+          ${targets.map((target, index) => {
             const label = this.getTargetLabel(target)
             const icon = this.getTargetIcon(target)
             const selected = target.entity === this.selectedEntity
@@ -2136,7 +2221,10 @@ export default class SimpleThermostatGroup extends LitElement {
                   .join(' ')}
                 type="button"
                 role="tab"
+                id=${`group-tab-${index}`}
+                aria-controls="group-tab-panel"
                 aria-selected=${selected ? 'true' : 'false'}
+                tabindex=${selected ? 0 : -1}
                 title=${label}
                 @click=${() => this.selectEntity(target.entity)}
               >
@@ -2163,6 +2251,32 @@ export default class SimpleThermostatGroup extends LitElement {
         </div>
       </div>
     `
+  }
+
+  private onTabKeyDown(ev: KeyboardEvent) {
+    const tabs = Array.from(
+      this.renderRoot.querySelectorAll<HTMLButtonElement>('.group-tab')
+    )
+    const index = tabs.indexOf(ev.target as HTMLButtonElement)
+    if (index < 0 || ev.altKey || ev.ctrlKey || ev.metaKey) return
+    const rtl = getComputedStyle(tabs[index]).direction === 'rtl'
+    const next =
+      ev.key === 'Home'
+        ? 0
+        : ev.key === 'End'
+          ? tabs.length - 1
+          : ev.key === 'ArrowRight'
+            ? index + (rtl ? -1 : 1)
+            : ev.key === 'ArrowLeft'
+              ? index + (rtl ? 1 : -1)
+              : null
+    if (next === null) return
+    ev.preventDefault()
+    const nextIndex = (next + tabs.length) % tabs.length
+    const target = this.getAvailableTargets()[nextIndex]
+    if (!target) return
+    this.selectEntity(target.entity)
+    tabs[nextIndex].focus()
   }
 
   private renderSelector() {
@@ -2223,12 +2337,25 @@ export default class SimpleThermostatGroup extends LitElement {
           </button>
           <button
             class="group-menu"
+            id="group-menu-button"
             type="button"
             aria-label=${menuLabel}
             aria-haspopup="menu"
+            aria-controls=${this.menuOpen ? 'group-picker' : nothing}
             aria-expanded=${this.menuOpen ? 'true' : 'false'}
             ?disabled=${targetCount < 2}
             @click=${() => this.toggleMenu()}
+            @keydown=${(ev: KeyboardEvent) => {
+              if (ev.key === 'Escape' && this.menuOpen) {
+                ev.preventDefault()
+                ev.stopPropagation()
+                this.closePicker(true)
+                return
+              }
+              if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return
+              ev.preventDefault()
+              this.openPicker(ev.key === 'ArrowDown' ? 'first' : 'last')
+            }}
           >
             <ha-icon icon="mdi:dots-vertical"></ha-icon>
           </button>
@@ -2248,6 +2375,7 @@ export default class SimpleThermostatGroup extends LitElement {
   override render() {
     if (!this.config) return html`<ha-card></ha-card>`
     if (!this.getAvailableTargets().length) return nothing
+    const tabs = this.config.selector?.style === 'tabs'
 
     return html`
       <div
@@ -2257,6 +2385,9 @@ export default class SimpleThermostatGroup extends LitElement {
         ${this.renderSelector()}
         <div
           class=${`embedded-card-host${this.cardFading ? ' fading' : ''}`}
+          id=${tabs ? 'group-tab-panel' : nothing}
+          role=${tabs ? 'tabpanel' : nothing}
+          aria-labelledby=${tabs ? `group-tab-${this.getSelectedIndex()}` : nothing}
         ></div>
       </div>
     `

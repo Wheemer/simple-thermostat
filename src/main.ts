@@ -107,6 +107,10 @@ function haveSameFields(left: Values, right: Values) {
   )
 }
 
+function clampSetpoint(value: number, min: number | null, max: number | null) {
+  return Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value))
+}
+
 function withoutNullSetpoints(values: Values) {
   return Object.fromEntries(
     Object.entries(values).filter(
@@ -1025,16 +1029,6 @@ export default class SimpleThermostat extends LitElement {
           >`
         )
       })
-    if (this.stepSize < 1 && this.config.decimals === 0) {
-      warnings.push(html`
-        <ha-alert alert-type="warning">
-          Decimals is set to 0 and step_size is lower than 1. Decrementing a
-          setpoint will likely not work. Change one of the settings to clear
-          this warning.
-        </ha-alert>
-      `)
-    }
-
     if (!entity && !this._hass?.states) {
       return html`<ha-card
         class="loading ${
@@ -1368,8 +1362,10 @@ export default class SimpleThermostat extends LitElement {
     if (siblingValue === null || typeof siblingValue === 'undefined') {
       return { min: minValue, max: maxValue }
     }
-    const sibling = Number(siblingValue)
-    if (!Number.isFinite(sibling)) return { min: minValue, max: maxValue }
+    const numericSibling = Number(siblingValue)
+    if (!Number.isFinite(numericSibling)) return { min: minValue, max: maxValue }
+    // An OFF sentinel outside the device range must not pin the other target.
+    const sibling = clampSetpoint(numericSibling, minValue, maxValue)
 
     return relation.caps === 'max'
       ? {
@@ -1388,9 +1384,13 @@ export default class SimpleThermostat extends LitElement {
     minValue: number | null,
     maxValue: number | null
   ) {
-    if (!isEntityAvailable(this._hass?.states?.[this.config.entity]))
+    if (
+      this.closest('[inert]') ||
+      !isEntityAvailable(this._hass?.states?.[this.config.entity])
+    )
       return false
     const { min, max } = this._setpointBounds(field, minValue, maxValue)
+    if (min !== null && max !== null && min > max) return false
     const rawValue = this._values[field]
 
     if (rawValue === null || rawValue === undefined) {
@@ -1406,12 +1406,7 @@ export default class SimpleThermostat extends LitElement {
     if (direction < 0 && min !== null && value <= min) return false
 
     const requestedValue = value + direction * this.stepSize
-    const boundedValue =
-      direction > 0 && max !== null
-        ? Math.min(requestedValue, max)
-        : direction < 0 && min !== null
-          ? Math.max(requestedValue, min)
-          : requestedValue
+    const boundedValue = clampSetpoint(requestedValue, min, max)
     this.setTemperature(0, field, boundedValue)
     return true
   }
@@ -1524,7 +1519,8 @@ export default class SimpleThermostat extends LitElement {
   }
 
   setTemperature(change: number, field: string, baseValue?: number) {
-    if (!isEntityAvailable(this._hass?.states?.[this.config.entity])) return
+    const entity = this._hass?.states?.[this.config.entity]
+    if (!isEntityAvailable(entity)) return
     this._updatingValues = true
     if (this._updatingValuesTimeout) {
       clearTimeout(this._updatingValuesTimeout)
@@ -1542,13 +1538,19 @@ export default class SimpleThermostat extends LitElement {
     const previousValue = baseValue ?? pendingValue ?? this._values[field]
     const newValue = Number(previousValue) + change
     if (!Number.isFinite(newValue)) return
-    const decimals = normalizeDecimals(this.config.decimals)
-
-    this._values = {
+    const values = {
       ...this._values,
-      [field]: +formatNumber(newValue, { decimals }),
+      // Trim floating-point arithmetic noise, not the user's setpoint precision.
+      [field]: Number(newValue.toPrecision(15)),
     }
-    this._scheduleSetpointValues(this._values)
+    const siblingField = SETPOINT_SIBLING[field]?.field
+    const sibling = siblingField ? values[siblingField] : undefined
+    if (siblingField && typeof sibling === 'number' && Number.isFinite(sibling)) {
+      const { min, max } = getAdapter(this.config.entity).getRange(entity.attributes)
+      values[siblingField] = clampSetpoint(sibling, min, max)
+    }
+    this._values = values
+    this._scheduleSetpointValues(values)
   }
 
   setMode = (type: string, mode: string) => {
@@ -1705,16 +1707,9 @@ export default class SimpleThermostat extends LitElement {
     )
       ? 1
       : 0
-    const warningRows = this.stepSize < 1 && this.config.decimals === 0 ? 1 : 0
-
     return Math.max(
       1,
-      headerRows +
-        entityRows +
-        setpointRows +
-        modeRows +
-        footerRows +
-        warningRows
+      headerRows + entityRows + setpointRows + modeRows + footerRows
     )
   }
 

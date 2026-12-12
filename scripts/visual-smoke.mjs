@@ -17,6 +17,8 @@ try {
   ].flatMap((viewport) =>
     [
       'column',
+      'automatic',
+      'switching',
       'row',
       'classic',
       'left',
@@ -36,6 +38,7 @@ try {
     const page = await browser.newPage({
       viewport: { width: fixture.width, height: fixture.height },
       deviceScaleFactor: 1,
+      reducedMotion: fixture.variant === 'switching' ? 'reduce' : 'no-preference',
     })
     await page.setContent(`<!doctype html><style>
       :root { --card-background-color:#18232d; --ha-card-background:#18232d;
@@ -99,6 +102,9 @@ try {
       )
       window.loadCardHelpers = async () => ({
         createCardElement: async (config) => {
+          if (window.deferSecondCard && config.entity === 'climate.audit_second') {
+            await new Promise((resolve) => { window.finishSwitch = resolve })
+          }
           const card = document.createElement('simple-thermostat')
           card.setConfig(config)
           return card
@@ -247,7 +253,10 @@ try {
             ? { toggle: { entity: 'switch.power', name: 'Power' } }
             : {}),
         },
-        layout: { step: 'column', mode: { headings: false } },
+        layout: {
+          ...(variant === 'automatic' ? {} : { step: 'column' }),
+          mode: { headings: false },
+        },
         control: {
           hvac: { off: {}, heat: {}, cool: {}, heat_cool: { name: 'Auto' } },
         },
@@ -266,15 +275,20 @@ try {
       singleSetpointCard.setConfig({
         entity: 'climate.audit_single',
         header: { name: 'Smoker' },
-        layout: { step: 'column', mode: { headings: false } },
+        layout: {
+          ...(variant === 'automatic' ? {} : { step: 'column' }),
+          mode: { headings: false },
+        },
         control: { hvac: { off: {}, heat: {} } },
       })
       singleSetpointCard.hass = hass
       singleSetpointCard.style.marginTop = '16px'
       document.body.append(singleSetpointCard)
       const group = document.createElement('simple-thermostat-group')
+      window.deferSecondCard = variant === 'switching'
       group.setConfig({
         selector: { style: variant === 'tabs' ? 'tabs' : 'dropdown' },
+        ...(variant === 'switching' ? { card: { setpoint_debounce_ms: 0 } } : {}),
         cards: [
           {
             entity: 'climate.audit',
@@ -590,6 +604,109 @@ try {
       fullPage: true,
     })
     assert.deepEqual(problems, [], `${fixture.name}: ${problems.join('; ')}`)
+    if (fixture.variant === 'tabs') {
+      const group = page.locator('simple-thermostat-group')
+      const tabs = group.getByRole('tab')
+      await tabs.first().focus()
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await tabs.last().getAttribute('aria-selected'), 'true')
+      assert.equal(await tabs.last().evaluate((tab) => tab.matches(':focus')), true)
+      assert.equal(
+        await group.getByRole('tabpanel').getAttribute('aria-labelledby'),
+        await tabs.last().getAttribute('id')
+      )
+      await page.keyboard.press('Home')
+      assert.equal(await tabs.first().getAttribute('aria-selected'), 'true')
+
+      await group.evaluate((card) => {
+        card.setConfig({
+          cards: [{
+            entity: 'climate.audit',
+            header: { toggle: { entity: 'switch.power', name: 'Power' } },
+          }],
+        })
+        card.hass = {
+          ...card.hass,
+          states: {
+            ...card.hass.states,
+            'switch.power': {
+              entity_id: 'switch.power',
+              state: 'off',
+              attributes: { friendly_name: 'Power' },
+            },
+          },
+          performAction: (request) => window.auditCalls.push(request),
+        }
+      })
+      await group.locator('.group-toggle ha-switch').evaluate((toggle) => {
+        toggle.checked = true
+        toggle.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      assert.deepEqual(await page.evaluate(() => window.auditCalls.at(-1)), {
+        action: 'homeassistant.turn_on',
+        data: { entity_id: 'switch.power' },
+      })
+    }
+    if (fixture.variant === 'automatic') {
+      const layout = fixture.width === 334 ? 'column' : 'row'
+      await page.locator(`#single-setpoint-audit .body.step-${layout}`).waitFor()
+
+      const group = page.locator('simple-thermostat-group')
+      const trigger = group.locator('.group-menu')
+      await trigger.focus()
+      await page.keyboard.press('ArrowDown')
+      const items = group.getByRole('menuitemradio')
+      assert.equal(await items.first().evaluate((item) => item.matches(':focus')), true)
+      await page.keyboard.press('ArrowDown')
+      assert.equal(await items.last().evaluate((item) => item.matches(':focus')), true)
+      await page.keyboard.press('Escape')
+      assert.equal(await group.getByRole('menu').count(), 0)
+      assert.equal(await trigger.evaluate((button) => button.matches(':focus')), true)
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('Enter')
+      assert.equal(await group.getByRole('menu').count(), 0)
+      assert.equal(await trigger.evaluate((button) => button.matches(':focus')), true)
+      assert.match(await group.locator('.group-title').innerText(), /Second Thermostat/)
+    }
+    if (fixture.variant === 'switching') {
+      const group = page.locator('simple-thermostat-group')
+      const host = group.locator('.embedded-card-host')
+      const increase = host.locator('.thermostat-trigger.increase').first()
+      await increase.scrollIntoViewIfNeeded()
+      await group.locator('.group-nav.next').click()
+      await page.waitForFunction(() => typeof window.finishSwitch === 'function')
+      assert.match(await group.locator('.group-title').innerText(), /Second Thermostat/)
+      assert.equal(await host.getAttribute('inert'), '')
+      assert.equal(await host.evaluate((el) => el.firstElementChild.config.entity), 'climate.audit')
+      assert.equal(await increase.evaluate((button) => {
+        button.focus()
+        return button.matches(':focus')
+      }), false)
+      const box = await increase.boundingBox()
+      assert.ok(box)
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await page.keyboard.press('Enter')
+      assert.deepEqual(await page.evaluate(() => window.auditCalls), [])
+
+      await group.locator('.group-nav.previous').click()
+      await host.locator('.thermostat-trigger.increase').first().waitFor()
+      await group.locator('.embedded-card-host:not([inert])').waitFor()
+      await page.evaluate(async () => {
+        window.deferSecondCard = false
+        window.finishSwitch()
+        // Let the abandoned request settle before selecting its target again.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      assert.equal(await host.evaluate((el) => el.firstElementChild.config.entity), 'climate.audit')
+      await group.locator('.group-nav.next').click()
+      await group.locator('.embedded-card-host:not([inert])').waitFor()
+      assert.equal(await host.evaluate((el) => el.firstElementChild.config.entity), 'climate.audit_second')
+      await increase.click()
+      assert.equal(
+        await page.evaluate(() => window.auditCalls.at(-1)?.[2]?.entity_id),
+        'climate.audit_second'
+      )
+    }
     await page.close()
   }
 } finally {
