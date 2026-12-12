@@ -24,12 +24,20 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install and verify
+      - name: Verify tagged version
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
+          version=$(jq -er '.version | select(type == "string" and length > 0)' package.json)
+          if [[ "v${version}" != "$RELEASE_TAG" ]]; then
+            printf 'Expected tag %s, but package.json declares version %s\n' "$RELEASE_TAG" "$version" >&2
+            exit 1
+          fi
+          printf 'Verified %s at %s\n' "$RELEASE_TAG" "$(git rev-parse HEAD)"
+
+      - name: Install and verify
+        run: |
           npm install --no-package-lock
-          test "v$(node -p "require('./package.json').version")" = "$RELEASE_TAG"
           npm test -- --runInBand
           npm run typecheck
           npm run build
