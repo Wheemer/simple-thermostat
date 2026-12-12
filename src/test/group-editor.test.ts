@@ -31,6 +31,20 @@ function createEditor() {
   return editor
 }
 
+test('localizes common controls and falls back for missing translations', async () => {
+  const editor = createEditor()
+  editor.hass = {
+    states: {},
+    localize: (key: string) =>
+      key === 'ui.common.move_up' ? 'Nach oben' : key,
+  } as any
+  editor.setConfig({ cards: ['climate.one', 'climate.two'] })
+  await editor.updateComplete
+
+  expect(editor.shadowRoot?.querySelector('[label="Nach oben"]')).not.toBeNull()
+  expect(editor.shadowRoot?.querySelector('[label="Move down"]')).not.toBeNull()
+})
+
 beforeEach(() => {
   document.body.innerHTML = ''
 })

@@ -17,6 +17,7 @@ try {
   ].flatMap((viewport) =>
     [
       'column',
+      'automatic',
       'row',
       'classic',
       'left',
@@ -247,7 +248,10 @@ try {
             ? { toggle: { entity: 'switch.power', name: 'Power' } }
             : {}),
         },
-        layout: { step: 'column', mode: { headings: false } },
+        layout: {
+          ...(variant === 'automatic' ? {} : { step: 'column' }),
+          mode: { headings: false },
+        },
         control: {
           hvac: { off: {}, heat: {}, cool: {}, heat_cool: { name: 'Auto' } },
         },
@@ -266,7 +270,10 @@ try {
       singleSetpointCard.setConfig({
         entity: 'climate.audit_single',
         header: { name: 'Smoker' },
-        layout: { step: 'column', mode: { headings: false } },
+        layout: {
+          ...(variant === 'automatic' ? {} : { step: 'column' }),
+          mode: { headings: false },
+        },
         control: { hvac: { off: {}, heat: {} } },
       })
       singleSetpointCard.hass = hass
@@ -632,6 +639,27 @@ try {
         action: 'homeassistant.turn_on',
         data: { entity_id: 'switch.power' },
       })
+    }
+    if (fixture.variant === 'automatic') {
+      const layout = fixture.width === 334 ? 'column' : 'row'
+      await page.locator(`#single-setpoint-audit .body.step-${layout}`).waitFor()
+
+      const group = page.locator('simple-thermostat-group')
+      const trigger = group.locator('.group-menu')
+      await trigger.focus()
+      await page.keyboard.press('ArrowDown')
+      const items = group.getByRole('menuitemradio')
+      assert.equal(await items.first().evaluate((item) => item.matches(':focus')), true)
+      await page.keyboard.press('ArrowDown')
+      assert.equal(await items.last().evaluate((item) => item.matches(':focus')), true)
+      await page.keyboard.press('Escape')
+      assert.equal(await group.getByRole('menu').count(), 0)
+      assert.equal(await trigger.evaluate((button) => button.matches(':focus')), true)
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('Enter')
+      assert.equal(await group.getByRole('menu').count(), 0)
+      assert.equal(await trigger.evaluate((button) => button.matches(':focus')), true)
+      assert.match(await group.locator('.group-title').innerText(), /Second Thermostat/)
     }
     await page.close()
   }

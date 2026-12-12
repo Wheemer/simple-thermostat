@@ -592,6 +592,7 @@ export default class SimpleThermostatGroup extends LitElement {
       }
 
       .group-picker button:hover,
+      .group-picker button:focus-visible,
       .group-picker button.selected {
         background: var(--secondary-background-color);
       }
@@ -1972,7 +1973,71 @@ export default class SimpleThermostatGroup extends LitElement {
 
   private toggleMenu() {
     if (this.getAvailableTargets().length < 2) return
-    this.menuOpen = !this.menuOpen
+    if (this.menuOpen) {
+      this.closePicker(true)
+    } else {
+      this.openPicker()
+    }
+  }
+
+  private openPicker(edge?: 'first' | 'last') {
+    if (this.getAvailableTargets().length < 2) return
+    this.menuOpen = true
+    void this.updateComplete.then(() => {
+      if (!this.menuOpen) return
+      const items = this.getPickerItems()
+      const selected = items.find(
+        (button) => button.getAttribute('aria-checked') === 'true'
+      )
+      const item =
+        edge === 'last' ? items.at(-1)
+          : edge === 'first' ? items[0]
+          : selected ?? items[0]
+      item?.focus()
+    })
+  }
+
+  private closePicker(restoreFocus: boolean) {
+    this.menuOpen = false
+    if (restoreFocus) {
+      this.renderRoot.querySelector<HTMLButtonElement>('.group-menu')?.focus()
+    }
+  }
+
+  private getPickerItems() {
+    return Array.from(
+      this.renderRoot.querySelectorAll<HTMLButtonElement>(
+        '.group-picker [role="menuitemradio"]'
+      )
+    )
+  }
+
+  private onPickerKeyDown(ev: KeyboardEvent) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      this.closePicker(true)
+      return
+    }
+    const items = this.getPickerItems()
+    const index = items.indexOf(ev.target as HTMLButtonElement)
+    if (index < 0) return
+    const next = ev.key === 'Home' ? 0
+      : ev.key === 'End' ? items.length - 1
+      : ev.key === 'ArrowDown' ? (index + 1) % items.length
+      : ev.key === 'ArrowUp' ? (index + items.length - 1) % items.length
+      : null
+    if (next === null) return
+    ev.preventDefault()
+    items[next]?.focus()
+  }
+
+  private onPickerFocusOut(ev: FocusEvent) {
+    const menu = ev.currentTarget as HTMLElement
+    const next = ev.relatedTarget as Node | null
+    const trigger = this.renderRoot.querySelector('.group-menu')
+    if (next !== trigger && !menu.contains(next)) this.closePicker(false)
   }
 
   private clearOutsideClickListener() {
@@ -2039,7 +2104,14 @@ export default class SimpleThermostatGroup extends LitElement {
     const targets = this.getAvailableTargets()
 
     return html`
-      <div class="group-picker" role="menu">
+      <div
+        class="group-picker"
+        id="group-picker"
+        role="menu"
+        aria-labelledby="group-menu-button"
+        @keydown=${this.onPickerKeyDown}
+        @focusout=${this.onPickerFocusOut}
+      >
         ${targets.map((target) => {
           const label = this.getTargetLabel(target)
           const icon = this.getTargetIcon(target)
@@ -2049,9 +2121,13 @@ export default class SimpleThermostatGroup extends LitElement {
             <button
               type="button"
               role="menuitemradio"
+              tabindex="-1"
               aria-checked=${selected ? 'true' : 'false'}
               class=${selected ? 'selected' : ''}
-              @click=${() => this.selectEntity(target.entity)}
+              @click=${() => {
+                this.selectEntity(target.entity)
+                this.closePicker(true)
+              }}
             >
               ${
                 icon
@@ -2249,12 +2325,25 @@ export default class SimpleThermostatGroup extends LitElement {
           </button>
           <button
             class="group-menu"
+            id="group-menu-button"
             type="button"
             aria-label=${menuLabel}
             aria-haspopup="menu"
+            aria-controls=${this.menuOpen ? 'group-picker' : nothing}
             aria-expanded=${this.menuOpen ? 'true' : 'false'}
             ?disabled=${targetCount < 2}
             @click=${() => this.toggleMenu()}
+            @keydown=${(ev: KeyboardEvent) => {
+              if (ev.key === 'Escape' && this.menuOpen) {
+                ev.preventDefault()
+                ev.stopPropagation()
+                this.closePicker(true)
+                return
+              }
+              if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return
+              ev.preventDefault()
+              this.openPicker(ev.key === 'ArrowDown' ? 'first' : 'last')
+            }}
           >
             <ha-icon icon="mdi:dots-vertical"></ha-icon>
           </button>

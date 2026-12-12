@@ -7,6 +7,7 @@ import {
   mdiDeleteOutline,
 } from '@mdi/js'
 import styles from './styles.css'
+import { localizeEditorLabel } from './editorLocalization'
 import fireEvent from './fireEvent'
 import { version } from '../package.json'
 
@@ -575,7 +576,10 @@ export function buildSchema(config: CardConfig, hass?: HASS) {
                     selector: {
                       select: {
                         mode: 'dropdown',
-                        options: STEP_LAYOUT_OPTIONS,
+                        options: STEP_LAYOUT_OPTIONS.map((option) => ({
+                          ...option,
+                          label: localizeEditorLabel(hass, option.label),
+                        })),
                       },
                     },
                   },
@@ -1144,22 +1148,22 @@ export default class SimpleThermostatEditor extends LitElement {
     return html`
       <div class="editor-row-actions">
         <ha-icon-button
-          label="Move up"
-          title="Move up"
+          label=${localizeEditorLabel(this.hass, 'Move up')}
+          title=${localizeEditorLabel(this.hass, 'Move up')}
           .path=${mdiArrowUp}
           .disabled=${index === 0}
           @click=${() => move(-1)}
         ></ha-icon-button>
         <ha-icon-button
-          label="Move down"
-          title="Move down"
+          label=${localizeEditorLabel(this.hass, 'Move down')}
+          title=${localizeEditorLabel(this.hass, 'Move down')}
           .path=${mdiArrowDown}
           .disabled=${index === count - 1}
           @click=${() => move(1)}
         ></ha-icon-button>
         <ha-icon-button
-          label="Remove"
-          title="Remove"
+          label=${localizeEditorLabel(this.hass, 'Remove')}
+          title=${localizeEditorLabel(this.hass, 'Remove')}
           .path=${mdiDeleteOutline}
           @click=${remove}
         ></ha-icon-button>
@@ -1219,7 +1223,7 @@ export default class SimpleThermostatEditor extends LitElement {
                 (entity, index) => html`
                   <div class="editor-entity-row">
                     <ha-entity-picker
-                      label="Entity"
+                      label=${localizeEditorLabel(this.hass, 'Entity')}
                       .hass=${this.hass}
                       .value=${entity.entity ?? ''}
                       allow-custom-entity
@@ -1227,7 +1231,7 @@ export default class SimpleThermostatEditor extends LitElement {
                         this._updateEntityRow(index, 'entity', ev.detail.value)}
                     ></ha-entity-picker>
                     <ha-textfield
-                      label="Name"
+                      label=${localizeEditorLabel(this.hass, 'Name')}
                       .value=${entity.name ?? ''}
                       @input=${(ev: InputEvent) =>
                         this._updateEntityRow(
@@ -1237,7 +1241,7 @@ export default class SimpleThermostatEditor extends LitElement {
                         )}
                     ></ha-textfield>
                     <ha-icon-picker
-                      label="Icon"
+                      label=${localizeEditorLabel(this.hass, 'Icon')}
                       .hass=${this.hass}
                       .value=${entity.icon ?? ''}
                       @value-changed=${(ev: CustomEvent) =>
@@ -1266,7 +1270,7 @@ export default class SimpleThermostatEditor extends LitElement {
                           getSelectValue(ev)
                         )}
                     >
-                      <mwc-list-item value="">Default</mwc-list-item>
+                      <mwc-list-item value="">${localizeEditorLabel(this.hass, 'Default')}</mwc-list-item>
                       ${ENTITY_DISPLAY_OPTIONS.map(
                         (option) => html`
                           <mwc-list-item value=${option.value}>
@@ -1311,7 +1315,7 @@ export default class SimpleThermostatEditor extends LitElement {
                 (row, index) => html`
                   <div class="editor-entity-row">
                     <ha-entity-picker
-                      label="Entity"
+                      label=${localizeEditorLabel(this.hass, 'Entity')}
                       .hass=${this.hass}
                       .value=${row.entity ?? ''}
                       allow-custom-entity
@@ -1319,7 +1323,7 @@ export default class SimpleThermostatEditor extends LitElement {
                         this._updateFooterRow(index, 'entity', ev.detail.value)}
                     ></ha-entity-picker>
                     <ha-textfield
-                      label="Name override"
+                      label=${localizeEditorLabel(this.hass, 'Name override')}
                       .value=${row.name ?? ''}
                       @input=${(ev: InputEvent) =>
                         this._updateFooterRow(
@@ -1329,7 +1333,7 @@ export default class SimpleThermostatEditor extends LitElement {
                         )}
                     ></ha-textfield>
                     <ha-icon-picker
-                      label="Icon"
+                      label=${localizeEditorLabel(this.hass, 'Icon')}
                       .hass=${this.hass}
                       .value=${row.icon ?? ''}
                       @value-changed=${(ev: CustomEvent) =>
@@ -1350,7 +1354,7 @@ export default class SimpleThermostatEditor extends LitElement {
   }
 
   _computeLabel = (schema: FormSchema) =>
-    LABELS[String(schema.name)] ?? String(schema.name)
+    localizeEditorLabel(this.hass, LABELS[String(schema.name)] ?? String(schema.name))
 
   override render() {
     if (!this.hass || !this.config) return html``

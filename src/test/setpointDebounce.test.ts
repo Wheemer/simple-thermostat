@@ -72,3 +72,32 @@ test('rapid setpoint changes are collapsed into one final service call', async (
 
   jest.useRealTimers()
 })
+
+test('fractional steps keep their precision even with whole-number display', async () => {
+  const callService = jest.fn()
+  const card = createCard()
+  card.setConfig({
+    entity: 'climate.living_room',
+    header: false,
+    step_size: 0.5,
+    decimals: 0,
+    setpoint_debounce_ms: 0,
+  })
+  card.hass = createHass(callService)
+  document.body.appendChild(card)
+  try {
+    await card.updateComplete
+    expect(card._stepSetpoint('temperature', -1, 45, 90)).toBe(true)
+    expect(callService).toHaveBeenLastCalledWith('climate', 'set_temperature', {
+      entity_id: 'climate.living_room',
+      temperature: 67.5,
+    })
+    expect(card._stepSetpoint('temperature', -1, 45, 90)).toBe(true)
+    expect(callService).toHaveBeenLastCalledWith('climate', 'set_temperature', {
+      entity_id: 'climate.living_room',
+      temperature: 67,
+    })
+  } finally {
+    card.remove()
+  }
+})

@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from 'lit'
+import { localizeEditorLabel } from './editorLocalization'
 import { property, state } from 'lit/decorators.js'
 import { ref } from 'lit/directives/ref.js'
 import { mdiArrowUp, mdiArrowDown, mdiDeleteOutline } from '@mdi/js'
@@ -512,7 +513,7 @@ export default class SimpleThermostatGroupEditor extends LitElement {
         .value=${target.entity}
         .includeDomains=${SUPPORTED_DOMAINS}
         allow-custom-entity
-        label="Entity"
+        label=${localizeEditorLabel(this.hass, 'Entity')}
         @value-changed=${(ev: CustomEvent) =>
           this.updateTarget(index, { entity: ev.detail.value })}
       ></ha-entity-picker>
@@ -528,7 +529,7 @@ export default class SimpleThermostatGroupEditor extends LitElement {
           ${this.renderEntityPicker(target, index)}
           <div class="target-meta">
             <ha-textfield
-              label="Name"
+              label=${localizeEditorLabel(this.hass, 'Name')}
               .value=${target.name ?? ''}
               @input=${(ev: Event) =>
                 this.updateTarget(index, {
@@ -537,7 +538,7 @@ export default class SimpleThermostatGroupEditor extends LitElement {
             ></ha-textfield>
             <ha-icon-picker
               .hass=${this.hass}
-              label="Icon"
+              label=${localizeEditorLabel(this.hass, 'Icon')}
               .value=${target.icon ?? ''}
               @value-changed=${(ev: CustomEvent) =>
                 this.updateTarget(index, { icon: ev.detail.value })}
@@ -546,19 +547,19 @@ export default class SimpleThermostatGroupEditor extends LitElement {
         </div>
         <div class="target-actions">
           <ha-button size="s" @click=${() => this.toggleTargetEditor(index)}>
-            ${expanded ? 'Close' : 'Configure'}
+            ${localizeEditorLabel(this.hass, expanded ? 'Close' : 'Configure')}
           </ha-button>
           <div class="target-order">
             <ha-icon-button
-              label="Move up"
-              title="Move up"
+              label=${localizeEditorLabel(this.hass, 'Move up')}
+              title=${localizeEditorLabel(this.hass, 'Move up')}
               .path=${mdiArrowUp}
               .disabled=${index === 0}
               @click=${() => this.moveTarget(index, -1)}
             ></ha-icon-button>
             <ha-icon-button
-              label="Move down"
-              title="Move down"
+              label=${localizeEditorLabel(this.hass, 'Move down')}
+              title=${localizeEditorLabel(this.hass, 'Move down')}
               .path=${mdiArrowDown}
               .disabled=${index === this.getTargets().length - 1}
               @click=${() => this.moveTarget(index, 1)}
@@ -567,8 +568,8 @@ export default class SimpleThermostatGroupEditor extends LitElement {
               this.getTargets().length > 1
                 ? html`
                     <ha-icon-button
-                      label="Remove"
-                      title="Remove"
+                      label=${localizeEditorLabel(this.hass, 'Remove')}
+                      title=${localizeEditorLabel(this.hass, 'Remove')}
                       .path=${mdiDeleteOutline}
                       @click=${() => this.removeTarget(index)}
                     ></ha-icon-button>

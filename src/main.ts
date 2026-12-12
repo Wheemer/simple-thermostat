@@ -1025,16 +1025,6 @@ export default class SimpleThermostat extends LitElement {
           >`
         )
       })
-    if (this.stepSize < 1 && this.config.decimals === 0) {
-      warnings.push(html`
-        <ha-alert alert-type="warning">
-          Decimals is set to 0 and step_size is lower than 1. Decrementing a
-          setpoint will likely not work. Change one of the settings to clear
-          this warning.
-        </ha-alert>
-      `)
-    }
-
     if (!entity && !this._hass?.states) {
       return html`<ha-card
         class="loading ${
@@ -1542,11 +1532,10 @@ export default class SimpleThermostat extends LitElement {
     const previousValue = baseValue ?? pendingValue ?? this._values[field]
     const newValue = Number(previousValue) + change
     if (!Number.isFinite(newValue)) return
-    const decimals = normalizeDecimals(this.config.decimals)
-
     this._values = {
       ...this._values,
-      [field]: +formatNumber(newValue, { decimals }),
+      // Trim floating-point arithmetic noise, not the user's setpoint precision.
+      [field]: Number(newValue.toPrecision(15)),
     }
     this._scheduleSetpointValues(this._values)
   }
@@ -1705,16 +1694,9 @@ export default class SimpleThermostat extends LitElement {
     )
       ? 1
       : 0
-    const warningRows = this.stepSize < 1 && this.config.decimals === 0 ? 1 : 0
-
     return Math.max(
       1,
-      headerRows +
-        entityRows +
-        setpointRows +
-        modeRows +
-        footerRows +
-        warningRows
+      headerRows + entityRows + setpointRows + modeRows + footerRows
     )
   }
 

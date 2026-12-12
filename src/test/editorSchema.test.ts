@@ -18,6 +18,14 @@ test('row appearance settings and rows share one editor section', async () => {
   })
   document.body.appendChild(editor)
   await editor.updateComplete
+  editor.hass = {
+    states: {},
+    performAction,
+    localize: (key) => key === 'ui.common.move_down' ? 'Nach unten' : key,
+  }
+  await editor.updateComplete
+  expect(editor.shadowRoot?.querySelector('[label="Nach unten"]')).not.toBeNull()
+  expect(editor.shadowRoot?.querySelector('[label="Move up"]')).not.toBeNull()
   const forms = Array.from(
     editor.shadowRoot!.querySelectorAll('ha-form')
   ) as any[]
