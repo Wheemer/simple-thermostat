@@ -391,6 +391,29 @@ test('moves header toggles into the group selector and marks the embedded card',
   expect(callService).toHaveBeenCalledWith('homeassistant', 'turn_on', {
     entity_id: 'switch.furnace',
   })
+
+  const failure = new Error('service rejected')
+  const performAction = jest.fn().mockRejectedValue(failure)
+  const logError = jest.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    callService.mockClear()
+    group.hass = { ...group.hass, performAction } as any
+    await group.updateComplete
+    toggle.checked = false
+    toggle.dispatchEvent(new Event('change'))
+    await Promise.resolve()
+    expect(performAction).toHaveBeenCalledWith({
+      action: 'homeassistant.turn_off',
+      data: { entity_id: 'switch.furnace' },
+    })
+    expect(callService).not.toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledWith(
+      'simple-thermostat: homeassistant.turn_off failed',
+      failure
+    )
+  } finally {
+    logError.mockRestore()
+  }
 })
 
 test('uses the same resolved header icon as the embedded stock card', async () => {
@@ -509,6 +532,29 @@ test('renders optional tab selector and switches targets directly', async () => 
   expect(tabs[0].classList.contains('selected')).toBe(true)
   expect(tabs[0].classList.contains('state-cool')).toBe(true)
   expect(tabs[1].classList.contains('state-off')).toBe(true)
+
+  expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1])
+  tabs[0].focus()
+  tabs[0].dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      bubbles: true,
+    })
+  )
+  await group.updateComplete
+  expect(group.shadowRoot?.activeElement).toBe(tabs[1])
+  expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, 0])
+  const panel = group.shadowRoot?.querySelector('[role="tabpanel"]')
+  expect(tabs[1].getAttribute('aria-controls')).toBe(panel?.id)
+  expect(panel?.getAttribute('aria-labelledby')).toBe(tabs[1].id)
+  tabs[1].dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Home',
+      bubbles: true,
+    })
+  )
+  await group.updateComplete
+  expect(group.shadowRoot?.activeElement).toBe(tabs[0])
 
   tabs[1].click()
   await group.updateComplete

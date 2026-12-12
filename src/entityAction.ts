@@ -11,6 +11,21 @@ export const TOGGLE_DOMAINS = [
 ]
 export const BUTTON_DOMAINS = ['button', 'input_button', 'script', 'scene']
 
+export function performEntityAction(hass: HASS, action: string, data: object) {
+  try {
+    const [domain, service] = action.split('.')
+    const result =
+      typeof hass.performAction === 'function'
+        ? hass.performAction({ action, data })
+        : hass.callService?.(domain, service, data)
+    void Promise.resolve(result).catch((error: unknown) => {
+      console.error(`simple-thermostat: ${action} failed`, error)
+    })
+  } catch (error) {
+    console.error(`simple-thermostat: ${action} failed`, error)
+  }
+}
+
 export function callEntityAction(
   hass: HASS,
   entityId: string,
@@ -22,20 +37,15 @@ export function callEntityAction(
   const [domain] = entityId.split('.')
   const isToggle = TOGGLE_DOMAINS.includes(domain)
   const service = isToggle
-    ? `turn_${checked ?? (state.state !== 'on') ? 'on' : 'off'}`
+    ? `turn_${(checked ?? state.state !== 'on') ? 'on' : 'off'}`
     : domain === 'button' || domain === 'input_button'
       ? 'press'
       : 'turn_on'
   const actionDomain = isToggle ? 'homeassistant' : domain
 
-  if (typeof hass.performAction === 'function') {
-    hass.performAction({
-      action: `${actionDomain}.${service}`,
-      data: { entity_id: entityId },
-    })
-  } else {
-    hass.callService?.(actionDomain, service, { entity_id: entityId })
-  }
+  performEntityAction(hass, `${actionDomain}.${service}`, {
+    entity_id: entityId,
+  })
 }
 
 type EntityStateLike = LooseObject & {

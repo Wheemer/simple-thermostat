@@ -4,7 +4,7 @@ import { property, state } from 'lit/decorators.js'
 import { name as CARD_NAME } from '../package.json'
 import { CardConfig } from './config/card'
 import parseHeader from './config/header'
-import { getEntityAction } from './entityAction'
+import { getEntityAction, performEntityAction } from './entityAction'
 import fireEvent from './fireEvent'
 import { HASS, LooseObject } from './types'
 
@@ -1914,15 +1914,12 @@ export default class SimpleThermostatGroup extends LitElement {
 
   private toggleHeaderEntity(ev: Event, entityId: string) {
     ev.stopPropagation()
-    if (!isEntityAvailable(this.hass?.states?.[entityId])) return
+    const hass = this.hass
+    if (!hass || !isEntityAvailable(hass.states?.[entityId])) return
     const checked = Boolean((ev.target as HTMLInputElement).checked)
-    this.hass?.callService?.(
-      'homeassistant',
-      `turn_${checked ? 'on' : 'off'}`,
-      {
-        entity_id: entityId,
-      }
-    )
+    performEntityAction(hass, `homeassistant.turn_${checked ? 'on' : 'off'}`, {
+      entity_id: entityId,
+    })
   }
 
   private renderHeaderToggles(target: GroupTarget) {
@@ -2116,8 +2113,8 @@ export default class SimpleThermostatGroup extends LitElement {
 
     return html`
       <div class="group-selector tabs">
-        <div class="group-tabs" role="tablist">
-          ${targets.map((target) => {
+        <div class="group-tabs" role="tablist" @keydown=${this.onTabKeyDown}>
+          ${targets.map((target, index) => {
             const label = this.getTargetLabel(target)
             const icon = this.getTargetIcon(target)
             const selected = target.entity === this.selectedEntity
@@ -2136,7 +2133,10 @@ export default class SimpleThermostatGroup extends LitElement {
                   .join(' ')}
                 type="button"
                 role="tab"
+                id=${`group-tab-${index}`}
+                aria-controls="group-tab-panel"
                 aria-selected=${selected ? 'true' : 'false'}
+                tabindex=${selected ? 0 : -1}
                 title=${label}
                 @click=${() => this.selectEntity(target.entity)}
               >
@@ -2163,6 +2163,32 @@ export default class SimpleThermostatGroup extends LitElement {
         </div>
       </div>
     `
+  }
+
+  private onTabKeyDown(ev: KeyboardEvent) {
+    const tabs = Array.from(
+      this.renderRoot.querySelectorAll<HTMLButtonElement>('.group-tab')
+    )
+    const index = tabs.indexOf(ev.target as HTMLButtonElement)
+    if (index < 0 || ev.altKey || ev.ctrlKey || ev.metaKey) return
+    const rtl = getComputedStyle(tabs[index]).direction === 'rtl'
+    const next =
+      ev.key === 'Home'
+        ? 0
+        : ev.key === 'End'
+          ? tabs.length - 1
+          : ev.key === 'ArrowRight'
+            ? index + (rtl ? -1 : 1)
+            : ev.key === 'ArrowLeft'
+              ? index + (rtl ? 1 : -1)
+              : null
+    if (next === null) return
+    ev.preventDefault()
+    const nextIndex = (next + tabs.length) % tabs.length
+    const target = this.getAvailableTargets()[nextIndex]
+    if (!target) return
+    this.selectEntity(target.entity)
+    tabs[nextIndex].focus()
   }
 
   private renderSelector() {
@@ -2248,6 +2274,7 @@ export default class SimpleThermostatGroup extends LitElement {
   override render() {
     if (!this.config) return html`<ha-card></ha-card>`
     if (!this.getAvailableTargets().length) return nothing
+    const tabs = this.config.selector?.style === 'tabs'
 
     return html`
       <div
@@ -2257,6 +2284,9 @@ export default class SimpleThermostatGroup extends LitElement {
         ${this.renderSelector()}
         <div
           class=${`embedded-card-host${this.cardFading ? ' fading' : ''}`}
+          id=${tabs ? 'group-tab-panel' : nothing}
+          role=${tabs ? 'tabpanel' : nothing}
+          aria-labelledby=${tabs ? `group-tab-${this.getSelectedIndex()}` : nothing}
         ></div>
       </div>
     `

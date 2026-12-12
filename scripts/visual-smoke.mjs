@@ -590,6 +590,49 @@ try {
       fullPage: true,
     })
     assert.deepEqual(problems, [], `${fixture.name}: ${problems.join('; ')}`)
+    if (fixture.variant === 'tabs') {
+      const group = page.locator('simple-thermostat-group')
+      const tabs = group.getByRole('tab')
+      await tabs.first().focus()
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await tabs.last().getAttribute('aria-selected'), 'true')
+      assert.equal(await tabs.last().evaluate((tab) => tab.matches(':focus')), true)
+      assert.equal(
+        await group.getByRole('tabpanel').getAttribute('aria-labelledby'),
+        await tabs.last().getAttribute('id')
+      )
+      await page.keyboard.press('Home')
+      assert.equal(await tabs.first().getAttribute('aria-selected'), 'true')
+
+      await group.evaluate((card) => {
+        card.setConfig({
+          cards: [{
+            entity: 'climate.audit',
+            header: { toggle: { entity: 'switch.power', name: 'Power' } },
+          }],
+        })
+        card.hass = {
+          ...card.hass,
+          states: {
+            ...card.hass.states,
+            'switch.power': {
+              entity_id: 'switch.power',
+              state: 'off',
+              attributes: { friendly_name: 'Power' },
+            },
+          },
+          performAction: (request) => window.auditCalls.push(request),
+        }
+      })
+      await group.locator('.group-toggle ha-switch').evaluate((toggle) => {
+        toggle.checked = true
+        toggle.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      assert.deepEqual(await page.evaluate(() => window.auditCalls.at(-1)), {
+        action: 'homeassistant.turn_on',
+        data: { entity_id: 'switch.power' },
+      })
+    }
     await page.close()
   }
 } finally {
