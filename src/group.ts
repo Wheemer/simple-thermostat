@@ -634,6 +634,10 @@ export default class SimpleThermostatGroup extends LitElement {
 
       .embedded-card-host.fading {
         opacity: 0;
+      }
+
+      .embedded-card-host.fading,
+      .embedded-card-host[inert] {
         pointer-events: none;
       }
 
@@ -1685,9 +1689,11 @@ export default class SimpleThermostatGroup extends LitElement {
     embeddedConfig: LooseObject,
     configSignature: string
   ) {
-    if (!this.config || !this.hass) return
-    if (!embedded || typeof embedded.setConfig !== 'function') {
-      this.embeddedCardPendingSignature = ''
+    if (
+      !this.config ||
+      !this.hass ||
+      host !== this.renderRoot.querySelector('.embedded-card-host')
+    ) {
       return
     }
     const currentConfig = this.getEmbeddedConfig()
@@ -1697,17 +1703,19 @@ export default class SimpleThermostatGroup extends LitElement {
     ) {
       return
     }
+    if (!embedded || typeof embedded.setConfig !== 'function') {
+      this.embeddedCardPendingSignature = ''
+      return
+    }
 
+    host.replaceChildren(embedded)
+    embedded.setConfig(embeddedConfig)
+    embedded.hass = this.hass
     this.embeddedCard = embedded
     this.embeddedCardEntity = String(embeddedConfig.entity ?? '')
     this.embeddedCardConfigSignature = configSignature
     this.embeddedCardPendingSignature = ''
-    host.replaceChildren(embedded)
-
-    if (typeof embedded.setConfig === 'function') {
-      embedded.setConfig(embeddedConfig)
-    }
-    embedded.hass = this.hass
+    host.removeAttribute('inert')
     this.syncEmbeddedPresentation()
   }
 
@@ -1717,6 +1725,7 @@ export default class SimpleThermostatGroup extends LitElement {
     const host = this.renderRoot.querySelector('.embedded-card-host')
     const embeddedConfig = this.getEmbeddedConfig()
     if (!host || !embeddedConfig) {
+      host?.setAttribute('inert', '')
       this.embeddedCard = undefined
       this.embeddedCardEntity = ''
       this.embeddedCardConfigSignature = ''
@@ -1731,6 +1740,9 @@ export default class SimpleThermostatGroup extends LitElement {
       this.embeddedCardEntity !== embeddedConfig.entity ||
       this.embeddedCardConfigSignature !== configSignature
     ) {
+      // Keep the outgoing card's space, but block pointer and keyboard input
+      // while the card for the selected target is being created.
+      host.setAttribute('inert', '')
       if (typeof window.loadCardHelpers !== 'function') {
         const fallback = window.customElements.get(CARD_NAME)
           ? this.createFallbackEmbeddedCardElement(embeddedConfig)
@@ -1773,6 +1785,7 @@ export default class SimpleThermostatGroup extends LitElement {
     }
 
     this.embeddedCard.hass = this.hass
+    host.removeAttribute('inert')
     this.syncEmbeddedPresentation()
   }
 

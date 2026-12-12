@@ -1378,9 +1378,13 @@ export default class SimpleThermostat extends LitElement {
     minValue: number | null,
     maxValue: number | null
   ) {
-    if (!isEntityAvailable(this._hass?.states?.[this.config.entity]))
+    if (
+      this.closest('[inert]') ||
+      !isEntityAvailable(this._hass?.states?.[this.config.entity])
+    )
       return false
     const { min, max } = this._setpointBounds(field, minValue, maxValue)
+    if (min !== null && max !== null && min > max) return false
     const rawValue = this._values[field]
 
     if (rawValue === null || rawValue === undefined) {
@@ -1396,12 +1400,10 @@ export default class SimpleThermostat extends LitElement {
     if (direction < 0 && min !== null && value <= min) return false
 
     const requestedValue = value + direction * this.stepSize
-    const boundedValue =
-      direction > 0 && max !== null
-        ? Math.min(requestedValue, max)
-        : direction < 0 && min !== null
-          ? Math.max(requestedValue, min)
-          : requestedValue
+    const boundedValue = Math.min(
+      max ?? Infinity,
+      Math.max(min ?? -Infinity, requestedValue)
+    )
     this.setTemperature(0, field, boundedValue)
     return true
   }

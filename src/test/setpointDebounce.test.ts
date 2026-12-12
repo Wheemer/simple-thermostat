@@ -101,3 +101,40 @@ test('fractional steps keep their precision even with whole-number display', asy
     card.remove()
   }
 })
+
+test.each([
+  [0, 1, 45],
+  [100, -1, 90],
+] as const)(
+  'steps an out-of-range OFF value %s back into range',
+  async (value, direction, target) => {
+    const callService = jest.fn()
+    const card = createCard()
+    const hass = createHass(callService)
+    const state = hass.states['climate.living_room']
+    state.state = 'off'
+    state.attributes.temperature = value
+    card.setConfig({
+      entity: 'climate.living_room',
+      header: false,
+      step_size: 0.5,
+      setpoint_debounce_ms: 0,
+    })
+    card.hass = hass
+    document.body.appendChild(card)
+    try {
+      await card.updateComplete
+      const button = card.shadowRoot?.querySelector<HTMLButtonElement>(
+        `.thermostat-trigger.${direction === 1 ? 'increase' : 'decrease'}`
+      )
+      expect(button?.disabled).toBe(false)
+      button?.click()
+      expect(callService).toHaveBeenCalledWith('climate', 'set_temperature', {
+        entity_id: 'climate.living_room',
+        temperature: target,
+      })
+    } finally {
+      card.remove()
+    }
+  }
+)
