@@ -11,6 +11,14 @@ All notable changes to Simple Thermostat are documented here.
   </thead>
   <tbody>
     <tr>
+      <td rowspan="5" nowrap><strong>v4.6.1</strong></td>
+      <td>Keeps single and dual setpoints within the device's supported range when adjusting while off, and preserves fractional steps independently of display rounding.</td>
+    </tr>
+    <tr><td>Prevents stale multi-card controls from receiving input while switching and recovers when a previous card load finishes late.</td></tr>
+    <tr><td>Improves keyboard navigation in the multi-card dropdown and tabs, uses Home Assistant translations for common editor labels, and makes group header toggles use the supported Home Assistant action API.</td></tr>
+    <tr><td>Clarifies Marketplace installation and how to resolve a folder conflict with an older fork.</td></tr>
+    <tr><td>Refreshes GitHub Actions and resolves known advisories in the build and test dependency tree.</td></tr>
+    <tr>
       <td nowrap><strong>v4.6.0</strong></td>
       <td>Automatic setpoint controls use horizontal plus/minus buttons when they fit and vertical arrows when space is tight. Target labels are hidden by default. Both settings can be overridden in the visual editor. Also improves group card recovery and template text handling, and updates build dependencies.</td>
     </tr>
