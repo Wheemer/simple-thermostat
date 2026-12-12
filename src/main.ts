@@ -107,6 +107,10 @@ function haveSameFields(left: Values, right: Values) {
   )
 }
 
+function clampSetpoint(value: number, min: number | null, max: number | null) {
+  return Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value))
+}
+
 function withoutNullSetpoints(values: Values) {
   return Object.fromEntries(
     Object.entries(values).filter(
@@ -1358,8 +1362,10 @@ export default class SimpleThermostat extends LitElement {
     if (siblingValue === null || typeof siblingValue === 'undefined') {
       return { min: minValue, max: maxValue }
     }
-    const sibling = Number(siblingValue)
-    if (!Number.isFinite(sibling)) return { min: minValue, max: maxValue }
+    const numericSibling = Number(siblingValue)
+    if (!Number.isFinite(numericSibling)) return { min: minValue, max: maxValue }
+    // An OFF sentinel outside the device range must not pin the other target.
+    const sibling = clampSetpoint(numericSibling, minValue, maxValue)
 
     return relation.caps === 'max'
       ? {
@@ -1400,10 +1406,7 @@ export default class SimpleThermostat extends LitElement {
     if (direction < 0 && min !== null && value <= min) return false
 
     const requestedValue = value + direction * this.stepSize
-    const boundedValue = Math.min(
-      max ?? Infinity,
-      Math.max(min ?? -Infinity, requestedValue)
-    )
+    const boundedValue = clampSetpoint(requestedValue, min, max)
     this.setTemperature(0, field, boundedValue)
     return true
   }
@@ -1516,7 +1519,8 @@ export default class SimpleThermostat extends LitElement {
   }
 
   setTemperature(change: number, field: string, baseValue?: number) {
-    if (!isEntityAvailable(this._hass?.states?.[this.config.entity])) return
+    const entity = this._hass?.states?.[this.config.entity]
+    if (!isEntityAvailable(entity)) return
     this._updatingValues = true
     if (this._updatingValuesTimeout) {
       clearTimeout(this._updatingValuesTimeout)
@@ -1534,12 +1538,19 @@ export default class SimpleThermostat extends LitElement {
     const previousValue = baseValue ?? pendingValue ?? this._values[field]
     const newValue = Number(previousValue) + change
     if (!Number.isFinite(newValue)) return
-    this._values = {
+    const values = {
       ...this._values,
       // Trim floating-point arithmetic noise, not the user's setpoint precision.
       [field]: Number(newValue.toPrecision(15)),
     }
-    this._scheduleSetpointValues(this._values)
+    const siblingField = SETPOINT_SIBLING[field]?.field
+    const sibling = siblingField ? values[siblingField] : undefined
+    if (siblingField && typeof sibling === 'number' && Number.isFinite(sibling)) {
+      const { min, max } = getAdapter(this.config.entity).getRange(entity.attributes)
+      values[siblingField] = clampSetpoint(sibling, min, max)
+    }
+    this._values = values
+    this._scheduleSetpointValues(values)
   }
 
   setMode = (type: string, mode: string) => {

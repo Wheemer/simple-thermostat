@@ -688,7 +688,17 @@ try {
       await page.keyboard.press('Enter')
       assert.deepEqual(await page.evaluate(() => window.auditCalls), [])
 
-      await page.evaluate(() => window.finishSwitch())
+      await group.locator('.group-nav.previous').click()
+      await host.locator('.thermostat-trigger.increase').first().waitFor()
+      await group.locator('.embedded-card-host:not([inert])').waitFor()
+      await page.evaluate(async () => {
+        window.deferSecondCard = false
+        window.finishSwitch()
+        // Let the abandoned request settle before selecting its target again.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      assert.equal(await host.evaluate((el) => el.firstElementChild.config.entity), 'climate.audit')
+      await group.locator('.group-nav.next').click()
       await group.locator('.embedded-card-host:not([inert])').waitFor()
       assert.equal(await host.evaluate((el) => el.firstElementChild.config.entity), 'climate.audit_second')
       await increase.click()

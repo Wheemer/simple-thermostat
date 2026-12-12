@@ -172,7 +172,7 @@ export default class SimpleThermostatGroup extends LitElement {
   private embeddedCard?: LovelaceCardElement
   private embeddedCardEntity = ''
   private embeddedCardConfigSignature = ''
-  private embeddedCardPendingSignature = ''
+  private pendingEmbeddedCard?: { signature: string }
   private cardHelpersPromise?: Promise<LovelaceCardHelpers>
   private removeOutsideClickListener?: () => void
   private fadeInAfterSync = false
@@ -1703,10 +1703,7 @@ export default class SimpleThermostatGroup extends LitElement {
     ) {
       return
     }
-    if (!embedded || typeof embedded.setConfig !== 'function') {
-      this.embeddedCardPendingSignature = ''
-      return
-    }
+    if (!embedded || typeof embedded.setConfig !== 'function') return
 
     host.replaceChildren(embedded)
     embedded.setConfig(embeddedConfig)
@@ -1714,7 +1711,6 @@ export default class SimpleThermostatGroup extends LitElement {
     this.embeddedCard = embedded
     this.embeddedCardEntity = String(embeddedConfig.entity ?? '')
     this.embeddedCardConfigSignature = configSignature
-    this.embeddedCardPendingSignature = ''
     host.removeAttribute('inert')
     this.syncEmbeddedPresentation()
   }
@@ -1729,7 +1725,7 @@ export default class SimpleThermostatGroup extends LitElement {
       this.embeddedCard = undefined
       this.embeddedCardEntity = ''
       this.embeddedCardConfigSignature = ''
-      this.embeddedCardPendingSignature = ''
+      this.pendingEmbeddedCard = undefined
       return
     }
 
@@ -1744,14 +1740,12 @@ export default class SimpleThermostatGroup extends LitElement {
       // while the card for the selected target is being created.
       host.setAttribute('inert', '')
       if (typeof window.loadCardHelpers !== 'function') {
+        this.pendingEmbeddedCard = undefined
         const fallback = window.customElements.get(CARD_NAME)
           ? this.createFallbackEmbeddedCardElement(embeddedConfig)
           : undefined
 
-        if (!fallback) {
-          this.embeddedCardPendingSignature = ''
-          return
-        }
+        if (!fallback) return
 
         this.installEmbeddedCard(
           host,
@@ -1762,8 +1756,9 @@ export default class SimpleThermostatGroup extends LitElement {
         return
       }
 
-      if (this.embeddedCardPendingSignature === configSignature) return
-      this.embeddedCardPendingSignature = configSignature
+      if (this.pendingEmbeddedCard?.signature === configSignature) return
+      const request = { signature: configSignature }
+      this.pendingEmbeddedCard = request
 
       this.getCardHelpers()
         .then((helpers) => helpers.createCardElement(embeddedConfig))
@@ -1773,17 +1768,21 @@ export default class SimpleThermostatGroup extends LitElement {
             : undefined
           return fallback
         })
-        .then((embedded) =>
+        .then((embedded) => {
+          // An older request for this same target may finish after a retry.
+          if (this.pendingEmbeddedCard !== request) return
+          this.pendingEmbeddedCard = undefined
           this.installEmbeddedCard(
             host,
             embedded,
             embeddedConfig,
             configSignature
           )
-        )
+        })
       return
     }
 
+    this.pendingEmbeddedCard = undefined
     this.embeddedCard.hass = this.hass
     host.removeAttribute('inert')
     this.syncEmbeddedPresentation()
